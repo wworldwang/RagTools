@@ -1,0 +1,21 @@
+# 忽略 Python 编译缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 忽略数据相关目录
+data/
+/data/
+/data/*          # 明确排除所有子内容
+!/data/.gitkeep  # 但保留空目录结构（通过占位文件）
+
+# 常见数据文件格式（防漏网之鱼）
+*.h5
+*.npy
+*.npz
+*.pt
+*.pth
+*.ckpt
+*.csv
+*.json
