@@ -1,0 +1,65 @@
+"""
+语言模型模块
+
+该模块集成多种大语言模型提供商，用于生成RAG回答。
+
+主要功能：
+1. OpenAI：使用OpenAI的GPT模型
+2. Anthropic：使用Anthropic的Claude模型
+3. HuggingFace：使用HuggingFace的预训练模型
+4. Google Gemini：使用Google的Gemini模型
+5. Llama：使用本地部署的Llama模型
+6. Azure OpenAI：使用Azure OpenAI服务
+7. Cohere：使用Cohere的Command模型
+8. Mistral：使用Mistral AI的模型
+9. Together：使用Together AI平台模型
+
+使用示例：
+    from llm import create_llm
+    
+    # 创建OpenAI语言模型
+    llm = create_llm('openai', model='gpt-3.5-turbo', api_key='your-api-key')
+    
+    # 生成回答
+    response = llm.generate("问题文本")
+"""
+
+from .base import BaseLLM
+from .openai_llm import OpenAILLM
+from .anthropic_llm import AnthropicLLM
+from .google_llm import GoogleGeminiLLM
+from .huggingface_llm import HuggingFaceLLM
+from .local_llm import LlamaCppLLM
+from .azure_llm import AzureOpenAILLM
+from .cohere_llm import CohereLLM
+from .mistral_llm import MistralLLM
+from .together_llm import TogetherLLM
+from .llms import (
+    LLMFactory,
+    LLMRegistry,
+    create_llm,
+    get_llm_instance,
+    list_llms,
+    get_llm_info,
+    register_custom_llm
+)
+
+__all__ = [
+    "BaseLLM",
+    "OpenAILLM",
+    "AnthropicLLM",
+    "GoogleGeminiLLM",
+    "HuggingFaceLLM",
+    "LlamaCppLLM",
+    "AzureOpenAILLM",
+    "CohereLLM",
+    "MistralLLM",
+    "TogetherLLM",
+    "LLMFactory",
+    "LLMRegistry",
+    "create_llm",
+    "get_llm_instance",
+    "list_llms",
+    "get_llm_info",
+    "register_custom_llm"
+]

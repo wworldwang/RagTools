@@ -1,0 +1,35 @@
+# 数据加载器依赖
+requests
+beautifulsoup4
+PyPDF2
+python-docx
+
+# 嵌入依赖
+sentence-transformers
+openai
+huggingface_hub
+
+# 向量存储依赖
+numpy
+chromadb
+faiss-cpu
+pinecone-client
+qdrant-client
+
+# 重排序依赖
+scikit-learn
+rank-bm25
+
+# 语言模型依赖
+anthropic
+google-generativeai
+llama-cpp-python
+
+# 评估依赖
+nltk
+rouge-score
+
+# 开发依赖
+pytest
+black
+flake8
