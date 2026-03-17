@@ -4,6 +4,10 @@ LLM模块测试脚本
 用于测试所有LLM实现的基本功能。
 """
 
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from llm import create_llm, list_llms, get_llm_info, register_custom_llm, BaseLLM
 
 
@@ -41,6 +45,12 @@ def test_custom_llm():
             return "Test response"
         
         def generate(self, prompt, **kwargs):
+            return "Test response"
+        
+        async def achat(self, messages, **kwargs):
+            return "Test response"
+        
+        async def agenerate(self, prompt, **kwargs):
             return "Test response"
     
     try:

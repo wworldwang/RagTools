@@ -45,23 +45,36 @@ from .rerankers import (
     RerankerFactory,
     create_reranker
 )
-from .cohere_reranker import CohereReranker
-from .llm_reranker import LLMReranker
-from .colbert_reranker import ColBERTReranker
-from .diversity_reranker import DiversityReranker
-from .mmr_reranker import MMRReranker
-from .semantic_reranker import SemanticReranker
-from .multi_criteria_reranker import MultiCriteriaReranker, create_multi_criteria_reranker
-from .distilbert_reranker import DistilBERT_Reranker
-from .electra_reranker import ElectraReranker
-from .t5_reranker import T5Reranker
-from .re2g_reranker import Re2GReranker
-from .ance_reranker import ANCEReranker
-from .splade_reranker import SpladeReranker
-from .deepct_reranker import DeepCTReranker
-from .bert_wwm_reranker import BERTWWMReranker
-from .adarank_reranker import AdaRankReranker
-from .lambdamart_reranker import LambdaMART_Reranker
+
+_lazy_imports = {
+    'CohereReranker': '.cohere_reranker',
+    'LLMReranker': '.llm_reranker',
+    'ColBERTReranker': '.colbert_reranker',
+    'DiversityReranker': '.diversity_reranker',
+    'MMRReranker': '.mmr_reranker',
+    'SemanticReranker': '.semantic_reranker',
+    'MultiCriteriaReranker': '.multi_criteria_reranker',
+    'create_multi_criteria_reranker': '.multi_criteria_reranker',
+    'DistilBERT_Reranker': '.distilbert_reranker',
+    'ElectraReranker': '.electra_reranker',
+    'T5Reranker': '.t5_reranker',
+    'Re2GReranker': '.re2g_reranker',
+    'ANCEReranker': '.ance_reranker',
+    'SpladeReranker': '.splade_reranker',
+    'DeepCTReranker': '.deepct_reranker',
+    'BERTWWMReranker': '.bert_wwm_reranker',
+    'AdaRankReranker': '.adarank_reranker',
+    'LambdaMART_Reranker': '.lambdamart_reranker',
+}
+
+
+def __getattr__(name):
+    if name in _lazy_imports:
+        import importlib
+        module = importlib.import_module(_lazy_imports[name], package=__name__)
+        return getattr(module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     'BaseReranker',

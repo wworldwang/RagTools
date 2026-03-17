@@ -1,113 +1,164 @@
-from typing import List, Dict, Any
-from .base import BaseLLM
+from typing import List, Dict, Any, Optional, Union, AsyncGenerator, Generator
+from .base import BaseLLM, ChatMessage
+import asyncio
+
 
 class TogetherLLM(BaseLLM):
     """
     Together AI大语言模型
     
     支持Together AI平台上的各种开源模型，如Llama、Mixtral等。
+    支持同步和异步调用。
     """
     
-    def __init__(self, model: str = 'mistralai/Mixtral-8x7B-Instruct-v0.1', api_key: str = None, **kwargs):
-        """
-        初始化Together AI LLM
-        
-        Args:
-            model: 模型名称
-            api_key: Together AI API密钥
-            **kwargs: 其他参数
-        """
-        super().__init__(model, api_key, **kwargs)
+    def __init__(
+        self,
+        model: str = 'mistralai/Mixtral-8x7B-Instruct-v0.1',
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        timeout: float = 60.0,
+        max_retries: int = 3,
+        **kwargs: Any
+    ) -> None:
+        super().__init__(model, api_key, base_url, timeout, max_retries, **kwargs)
         try:
             import together
+            self._together = together
             if api_key:
                 self.client = together.Together(api_key=api_key)
+                self.async_client = together.AsyncTogether(api_key=api_key)
             else:
                 self.client = together.Together()
+                self.async_client = together.AsyncTogether()
         except ImportError:
             raise ImportError("Please install together: pip install together")
     
-    def chat(self, messages: List[Dict[str, str]], **kwargs) -> str:
-        """
-        聊天模式
-        
-        Args:
-            messages: 消息列表
-            **kwargs: 其他参数，如temperature, max_tokens等
-            
-        Returns:
-            模型响应文本
-        """
-        import together
-        
-        # 构建对话历史
-        prompt = self._build_prompt(messages)
-        
-        # 设置默认参数
-        if 'max_tokens' not in kwargs:
-            kwargs['max_tokens'] = 1024
+    def _build_prompt(self, messages: List[Dict[str, str]]) -> str:
+        prompt = ""
+        for msg in messages:
+            if msg['role'] == 'system':
+                prompt += f"System: {msg['content']}\n\n"
+            elif msg['role'] == 'user':
+                prompt += f"User: {msg['content']}\n\n"
+            elif msg['role'] == 'assistant':
+                prompt += f"Assistant: {msg['content']}\n\n"
+        prompt += "Assistant: "
+        return prompt
+    
+    def chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
         
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[{'role': 'user', 'content': prompt}],
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
                 **kwargs
             )
-            return response.choices[0].message.content
+            return response.choices[0].message.content or ""
         except Exception as e:
             raise RuntimeError(f"Together AI API error: {e}")
     
-    def generate(self, prompt: str, **kwargs) -> str:
-        """
-        生成模式
-        
-        Args:
-            prompt: 提示文本
-            **kwargs: 其他参数
-            
-        Returns:
-            模型响应文本
-        """
-        import together
-        
-        # 设置默认参数
-        if 'max_tokens' not in kwargs:
-            kwargs['max_tokens'] = 1024
-        
+    def generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
         try:
             response = self.client.completions.create(
                 model=self.model,
                 prompt=prompt,
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
                 **kwargs
             )
-            return response.choices[0].text
+            return response.choices[0].text or ""
         except Exception as e:
             raise RuntimeError(f"Together AI API error: {e}")
     
-    def stream_chat(self, messages: List[Dict[str, str]], **kwargs):
-        """
-        流式聊天模式
+    async def achat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
         
-        Args:
-            messages: 消息列表
-            **kwargs: 其他参数
-            
-        Returns:
-            生成器，产生响应片段
-        """
-        import together
-        
-        # 构建对话历史
-        prompt = self._build_prompt(messages)
-        
-        # 设置默认参数
-        if 'max_tokens' not in kwargs:
-            kwargs['max_tokens'] = 1024
+        try:
+            response = await self.async_client.chat.completions.create(
+                model=self.model,
+                messages=[{'role': 'user', 'content': prompt}],
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
+                **kwargs
+            )
+            return response.choices[0].message.content or ""
+        except Exception as e:
+            raise RuntimeError(f"Together AI API error: {e}")
+    
+    async def agenerate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        return await asyncio.to_thread(
+            self.generate,
+            prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            stop=stop,
+            **kwargs
+        )
+    
+    def stream_chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> Generator[str, None, None]:
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
         
         try:
             response = self.client.chat.completions.create(
                 model=self.model,
                 messages=[{'role': 'user', 'content': prompt}],
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
                 stream=True,
                 **kwargs
             )
@@ -117,27 +168,23 @@ class TogetherLLM(BaseLLM):
         except Exception as e:
             raise RuntimeError(f"Together AI API streaming error: {e}")
     
-    def stream_generate(self, prompt: str, **kwargs):
-        """
-        流式生成模式
-        
-        Args:
-            prompt: 提示文本
-            **kwargs: 其他参数
-            
-        Returns:
-            生成器，产生响应片段
-        """
-        import together
-        
-        # 设置默认参数
-        if 'max_tokens' not in kwargs:
-            kwargs['max_tokens'] = 1024
-        
+    def stream_generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> Generator[str, None, None]:
         try:
             response = self.client.completions.create(
                 model=self.model,
                 prompt=prompt,
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
                 stream=True,
                 **kwargs
             )
@@ -147,25 +194,53 @@ class TogetherLLM(BaseLLM):
         except Exception as e:
             raise RuntimeError(f"Together AI API streaming error: {e}")
     
-    def _build_prompt(self, messages: List[Dict[str, str]]) -> str:
-        """
-        构建提示词
+    async def astream_chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> AsyncGenerator[str, None]:
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
         
-        Args:
-            messages: 消息列表
-            
-        Returns:
-            构建好的提示词
-        """
-        prompt = ""
-        
-        for msg in messages:
-            if msg['role'] == 'system':
-                prompt += f"System: {msg['content']}\n\n"
-            elif msg['role'] == 'user':
-                prompt += f"User: {msg['content']}\n\n"
-            elif msg['role'] == 'assistant':
-                prompt += f"Assistant: {msg['content']}\n\n"
-        
-        prompt += "Assistant: "
-        return prompt
+        try:
+            response = await self.async_client.chat.completions.create(
+                model=self.model,
+                messages=[{'role': 'user', 'content': prompt}],
+                temperature=temperature,
+                max_tokens=max_tokens or 1024,
+                top_p=top_p,
+                stop=stop,
+                stream=True,
+                **kwargs
+            )
+            async for chunk in response:
+                if chunk.choices[0].delta.content is not None:
+                    yield chunk.choices[0].delta.content
+        except Exception as e:
+            raise RuntimeError(f"Together AI API streaming error: {e}")
+    
+    async def astream_generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> AsyncGenerator[str, None]:
+        for chunk in self.stream_generate(prompt, temperature=temperature, max_tokens=max_tokens, top_p=top_p, stop=stop, **kwargs):
+            yield chunk
+    
+    def count_tokens(self, text: str) -> int:
+        return len(text.split())
+    
+    def get_model_info(self) -> Dict[str, Any]:
+        info = super().get_model_info()
+        info.update({
+            'provider': 'Together AI'
+        })
+        return info

@@ -49,26 +49,37 @@ from .retrievers import (
     create_retriever
 )
 
-from .bm25_retriever import BM25Retriever
-from .bm25f_retriever import BM25FRetriever
-from .tfidf_retriever import TFIDFRetriever
-from .fusion_retriever import FusionRetriever
-from .reranking_retriever import RerankingRetriever
-from .parent_retriever import ParentRetriever
-from .hierarchical_retriever import HierarchicalRetriever
-from .ensemble_retriever import EnsembleRetriever
-from .time_decay_retriever import TimeDecayRetriever
-from .keyword_retriever import KeywordRetriever
-from .similarity_retriever import SimilarityRetriever
-from .mmr_retriever import MMRRetriever
-from .colbert_retriever import ColBERTRetriever
-from .dpr_retriever import DPRRetriever
-from .cross_encoder_retriever import CrossEncoderRetriever
-from .embedding_reranker_retriever import EmbeddingRerankerRetriever
-from .semantic_chunk_retriever import SemanticChunkRetriever
-from .adaptive_retriever import AdaptiveRetriever
-from .diversity_aware_retriever import DiversityAwareRetriever
-from .entity_aware_retriever import EntityAwareRetriever
+_lazy_imports = {
+    'BM25Retriever': '.bm25_retriever',
+    'BM25FRetriever': '.bm25f_retriever',
+    'TFIDFRetriever': '.tfidf_retriever',
+    'FusionRetriever': '.fusion_retriever',
+    'RerankingRetriever': '.reranking_retriever',
+    'ParentRetriever': '.parent_retriever',
+    'HierarchicalRetriever': '.hierarchical_retriever',
+    'EnsembleRetriever': '.ensemble_retriever',
+    'TimeDecayRetriever': '.time_decay_retriever',
+    'KeywordRetriever': '.keyword_retriever',
+    'SimilarityRetriever': '.similarity_retriever',
+    'MMRRetriever': '.mmr_retriever',
+    'ColBERTRetriever': '.colbert_retriever',
+    'DPRRetriever': '.dpr_retriever',
+    'CrossEncoderRetriever': '.cross_encoder_retriever',
+    'EmbeddingRerankerRetriever': '.embedding_reranker_retriever',
+    'SemanticChunkRetriever': '.semantic_chunk_retriever',
+    'AdaptiveRetriever': '.adaptive_retriever',
+    'DiversityAwareRetriever': '.diversity_aware_retriever',
+    'EntityAwareRetriever': '.entity_aware_retriever',
+}
+
+
+def __getattr__(name):
+    if name in _lazy_imports:
+        import importlib
+        module = importlib.import_module(_lazy_imports[name], package=__name__)
+        return getattr(module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "BaseRetriever",

@@ -1,37 +1,41 @@
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional, Union
 import numpy as np
 import time
 
+
 class BaseReranker(ABC):
-    def __init__(self):
-        self.last_rerank_time = 0.0
+    def __init__(self) -> None:
+        self.last_rerank_time: float = 0.0
     
     @abstractmethod
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         pass
     
-    def batch_rerank(self, queries: List[str], documents_list: List[List[Dict[str, Any]]], 
-                    top_k: int = 5) -> List[List[Dict[str, Any]]]:
-        """
-        批量重排序
-        
-        Args:
-            queries: 查询文本列表
-            documents_list: 文档列表的列表
-            top_k: 返回的文档数量
-            
-        Returns:
-            重排序后的文档列表的列表
-        """
-        results = []
+    def batch_rerank(
+        self,
+        queries: List[str],
+        documents_list: List[List[Dict[str, Any]]],
+        top_k: int = 5
+    ) -> List[List[Dict[str, Any]]]:
+        results: List[List[Dict[str, Any]]] = []
         for query, documents in zip(queries, documents_list):
             result = self.rerank(query, documents, top_k)
             results.append(result)
         return results
 
+
 class CrossEncoderReranker(BaseReranker):
-    def __init__(self, model_name: str = 'cross-encoder/ms-marco-MiniLM-L-6-v2', device: str = None):
+    def __init__(
+        self,
+        model_name: str = 'cross-encoder/ms-marco-MiniLM-L-6-v2',
+        device: Optional[str] = None
+    ) -> None:
         super().__init__()
         try:
             from sentence_transformers import CrossEncoder
@@ -39,27 +43,28 @@ class CrossEncoderReranker(BaseReranker):
         except ImportError:
             raise ImportError("Please install sentence-transformers: pip install sentence-transformers")
     
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
-        # 准备模型输入
         pairs = [(query, doc['text']) for doc in documents]
-        
-        # 预测相关性分数
         scores = self.model.predict(pairs)
         
-        # 为文档添加分数
         for doc, score in zip(documents, scores):
             doc['rerank_score'] = float(score)
         
-        # 排序并返回top_k
         sorted_docs = sorted(documents, key=lambda x: x['rerank_score'], reverse=True)
         
         self.last_rerank_time = time.time() - start_time
         return sorted_docs[:top_k]
 
+
 class TFIDFReranker(BaseReranker):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         try:
             from sklearn.feature_extraction.text import TfidfVectorizer
@@ -67,35 +72,40 @@ class TFIDFReranker(BaseReranker):
         except ImportError:
             raise ImportError("Please install scikit-learn: pip install scikit-learn")
     
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
-        # 提取文档文本
         texts = [doc['text'] for doc in documents]
         texts.append(query)
         
-        # 计算TF-IDF
         tfidf_matrix = self.vectorizer.fit_transform(texts)
         
-        # 计算查询与文档的相似度
         query_vector = tfidf_matrix[-1]
         doc_vectors = tfidf_matrix[:-1]
         
-        # 计算余弦相似度
         similarities = np.dot(doc_vectors.toarray(), query_vector.toarray().T).flatten()
         
-        # 为文档添加分数
         for doc, score in zip(documents, similarities):
             doc['rerank_score'] = float(score)
         
-        # 排序并返回top_k
         sorted_docs = sorted(documents, key=lambda x: x['rerank_score'], reverse=True)
         
         self.last_rerank_time = time.time() - start_time
         return sorted_docs[:top_k]
 
+
 class BM25Reranker(BaseReranker):
-    def __init__(self, k1: float = 1.5, b: float = 0.75, epsilon: float = 0.25):
+    def __init__(
+        self,
+        k1: float = 1.5,
+        b: float = 0.75,
+        epsilon: float = 0.25
+    ) -> None:
         super().__init__()
         self.k1 = k1
         self.b = b
@@ -106,60 +116,67 @@ class BM25Reranker(BaseReranker):
         except ImportError:
             raise ImportError("Please install rank-bm25: pip install rank-bm25")
     
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
-        # 提取文档文本并分词
         tokenized_docs = [doc['text'].split() for doc in documents]
         
-        # 初始化BM25
         from rank_bm25 import BM25Okapi
         bm25 = BM25Okapi(tokenized_docs, k1=self.k1, b=self.b, epsilon=self.epsilon)
         
-        # 分词查询
         tokenized_query = query.split()
         
-        # 计算BM25分数
         scores = bm25.get_scores(tokenized_query)
         
-        # 为文档添加分数
         for doc, score in zip(documents, scores):
             doc['rerank_score'] = float(score)
         
-        # 排序并返回top_k
         sorted_docs = sorted(documents, key=lambda x: x['rerank_score'], reverse=True)
         
         self.last_rerank_time = time.time() - start_time
         return sorted_docs[:top_k]
 
+
 class HybridReranker(BaseReranker):
-    def __init__(self, cross_encoder_weight: float = 0.7, bm25_weight: float = 0.3):
+    def __init__(
+        self,
+        cross_encoder_weight: float = 0.7,
+        bm25_weight: float = 0.3
+    ) -> None:
         super().__init__()
         self.cross_encoder_weight = cross_encoder_weight
         self.bm25_weight = bm25_weight
         self.cross_encoder = CrossEncoderReranker()
         self.bm25_reranker = BM25Reranker()
     
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
-        # 使用CrossEncoder重排序
         cross_encoder_results = self.cross_encoder.rerank(query, documents.copy(), top_k * 2)
-        
-        # 使用BM25重排序
         bm25_results = self.bm25_reranker.rerank(query, documents.copy(), top_k * 2)
         
-        # 混合排序
         hybrid_results = self._combine_results(cross_encoder_results, bm25_results)
         
         self.last_rerank_time = time.time() - start_time
         return hybrid_results[:top_k]
     
-    def _combine_results(self, cross_encoder_results: List[Dict[str, Any]], bm25_results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        # 为每个文档计算混合分数
-        doc_scores = {}
+    def _combine_results(
+        self,
+        cross_encoder_results: List[Dict[str, Any]],
+        bm25_results: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        doc_scores: Dict[str, Dict[str, Any]] = {}
         
-        # 归一化CrossEncoder分数
         cross_encoder_scores = [doc['rerank_score'] for doc in cross_encoder_results]
         cross_encoder_min = min(cross_encoder_scores)
         cross_encoder_max = max(cross_encoder_scores)
@@ -167,9 +184,13 @@ class HybridReranker(BaseReranker):
         
         for doc in cross_encoder_results:
             normalized_score = (doc['rerank_score'] - cross_encoder_min) / cross_encoder_range
-            doc_scores[doc['id']] = {'cross_encoder': normalized_score, 'bm25': 0, 'text': doc['text'], 'metadata': doc['metadata']}
+            doc_scores[doc['id']] = {
+                'cross_encoder': normalized_score,
+                'bm25': 0,
+                'text': doc['text'],
+                'metadata': doc['metadata']
+            }
         
-        # 归一化BM25分数
         bm25_scores = [doc['rerank_score'] for doc in bm25_results]
         bm25_min = min(bm25_scores)
         bm25_max = max(bm25_scores)
@@ -180,10 +201,14 @@ class HybridReranker(BaseReranker):
             if doc['id'] in doc_scores:
                 doc_scores[doc['id']]['bm25'] = normalized_score
             else:
-                doc_scores[doc['id']] = {'cross_encoder': 0, 'bm25': normalized_score, 'text': doc['text'], 'metadata': doc['metadata']}
+                doc_scores[doc['id']] = {
+                    'cross_encoder': 0,
+                    'bm25': normalized_score,
+                    'text': doc['text'],
+                    'metadata': doc['metadata']
+                }
         
-        # 计算混合分数
-        hybrid_results = []
+        hybrid_results: List[Dict[str, Any]] = []
         for doc_id, scores in doc_scores.items():
             hybrid_score = self.cross_encoder_weight * scores['cross_encoder'] + self.bm25_weight * scores['bm25']
             hybrid_results.append({
@@ -193,12 +218,12 @@ class HybridReranker(BaseReranker):
                 'metadata': scores['metadata']
             })
         
-        # 排序
         return sorted(hybrid_results, key=lambda x: x['rerank_score'], reverse=True)
+
 
 class RerankerFactory:
     @staticmethod
-    def get_reranker(reranker_type: str, **kwargs) -> BaseReranker:
+    def get_reranker(reranker_type: str, **kwargs: Any) -> BaseReranker:
         if reranker_type == 'cross-encoder':
             return CrossEncoderReranker(**kwargs)
         elif reranker_type == 'tf-idf':
@@ -261,5 +286,6 @@ class RerankerFactory:
         else:
             raise ValueError(f"Unsupported reranker type: {reranker_type}")
 
-def create_reranker(reranker_type: str, **kwargs) -> BaseReranker:
+
+def create_reranker(reranker_type: str, **kwargs: Any) -> BaseReranker:
     return RerankerFactory.get_reranker(reranker_type, **kwargs)

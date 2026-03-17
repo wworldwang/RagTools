@@ -22,18 +22,13 @@
     
     # 生成回答
     response = llm.generate("问题文本")
+    
+    # 异步调用
+    import asyncio
+    response = asyncio.run(llm.agenerate("问题文本"))
 """
 
-from .base import BaseLLM
-from .openai_llm import OpenAILLM
-from .anthropic_llm import AnthropicLLM
-from .google_llm import GoogleGeminiLLM
-from .huggingface_llm import HuggingFaceLLM
-from .local_llm import LlamaCppLLM
-from .azure_llm import AzureOpenAILLM
-from .cohere_llm import CohereLLM
-from .mistral_llm import MistralLLM
-from .together_llm import TogetherLLM
+from .base import BaseLLM, ChatMessage, LLMResponse, TokenUsage, MessageRole
 from .llms import (
     LLMFactory,
     LLMRegistry,
@@ -44,8 +39,33 @@ from .llms import (
     register_custom_llm
 )
 
+_lazy_imports = {
+    'OpenAILLM': '.openai_llm',
+    'AnthropicLLM': '.anthropic_llm',
+    'GoogleGeminiLLM': '.google_llm',
+    'HuggingFaceLLM': '.huggingface_llm',
+    'LlamaCppLLM': '.local_llm',
+    'AzureOpenAILLM': '.azure_llm',
+    'CohereLLM': '.cohere_llm',
+    'MistralLLM': '.mistral_llm',
+    'TogetherLLM': '.together_llm',
+}
+
+
+def __getattr__(name):
+    if name in _lazy_imports:
+        import importlib
+        module = importlib.import_module(_lazy_imports[name], package=__name__)
+        return getattr(module, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 __all__ = [
     "BaseLLM",
+    "ChatMessage",
+    "LLMResponse",
+    "TokenUsage",
+    "MessageRole",
     "OpenAILLM",
     "AnthropicLLM",
     "GoogleGeminiLLM",

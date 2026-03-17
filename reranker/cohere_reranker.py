@@ -3,21 +3,16 @@ Cohere重排序策略
 """
 
 import time
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from .rerankers import BaseReranker
 
+
 class CohereReranker(BaseReranker):
-    """
-    Cohere重排序策略，使用Cohere的Rerank API
-    """
-    def __init__(self, model: str = 'rerank-english-v2.0', api_key: str = None):
-        """
-        初始化Cohere重排序器
-        
-        Args:
-            model: Cohere模型名称
-            api_key: Cohere API密钥
-        """
+    def __init__(
+        self,
+        model: str = 'rerank-english-v2.0',
+        api_key: Optional[str] = None
+    ) -> None:
         self.model = model
         self.api_key = api_key
         
@@ -27,25 +22,17 @@ class CohereReranker(BaseReranker):
         except ImportError:
             raise ImportError("Please install cohere: pip install cohere")
     
-    def rerank(self, query: str, documents: List[Dict[str, Any]], top_k: int = 5) -> List[Dict[str, Any]]:
-        """
-        使用Cohere API重排序文档
-        
-        Args:
-            query: 查询文本
-            documents: 文档列表
-            top_k: 返回的文档数量
-            
-        Returns:
-            重排序后的文档列表
-        """
+    def rerank(
+        self,
+        query: str,
+        documents: List[Dict[str, Any]],
+        top_k: int = 5
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
-        # 提取文档文本
         doc_texts = [doc['text'] for doc in documents]
         
         try:
-            # 调用Cohere Rerank API
             response = self.client.rerank(
                 model=self.model,
                 query=query,
@@ -53,8 +40,7 @@ class CohereReranker(BaseReranker):
                 top_n=top_k
             )
             
-            # 处理结果
-            reranked_docs = []
+            reranked_docs: List[Dict[str, Any]] = []
             for result in response.results:
                 original_doc = documents[result.index]
                 original_doc['rerank_score'] = result.relevance_score
@@ -67,5 +53,4 @@ class CohereReranker(BaseReranker):
             
         except Exception as e:
             print(f"Cohere Rerank API error: {e}")
-            # 如果API调用失败，返回原始文档
             return documents[:top_k]

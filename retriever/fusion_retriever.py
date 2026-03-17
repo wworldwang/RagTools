@@ -1,77 +1,54 @@
-"""
-融合检索器
-"""
-
 import time
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from .retrievers import BaseRetriever
 
+
 class FusionRetriever(BaseRetriever):
-    """
-    融合检索器，结合多个检索器的结果
-    """
-    def __init__(self, retrievers: List[BaseRetriever] = None, weights: List[float] = None, 
-                 fusion_method: str = 'rrf'):
-        """
-        初始化融合检索器
-        
-        Args:
-            retrievers: 检索器列表
-            weights: 权重列表
-            fusion_method: 融合方法（rrf: Reciprocal Rank Fusion, weighted: 加权平均）
-        """
-        self.retrievers = retrievers or []
-        self.weights = weights or [1.0] * len(self.retrievers)
+    def __init__(
+        self,
+        retrievers: Optional[List[BaseRetriever]] = None,
+        weights: Optional[List[float]] = None,
+        fusion_method: str = 'rrf'
+    ) -> None:
+        self.retrievers: List[BaseRetriever] = retrievers or []
+        self.weights: List[float] = weights or [1.0] * len(self.retrievers)
         self.fusion_method = fusion_method
         
-        # 验证权重
         if len(self.weights) != len(self.retrievers):
             raise ValueError("Number of weights must match number of retrievers")
         
-        # 归一化权重
         total_weight = sum(self.weights)
         if total_weight > 0:
             self.weights = [w / total_weight for w in self.weights]
     
-    def add_retriever(self, retriever: BaseRetriever, weight: float = 1.0):
-        """
-        添加检索器
-        
-        Args:
-            retriever: 检索器
-            weight: 权重
-        """
+    def add_retriever(
+        self,
+        retriever: BaseRetriever,
+        weight: float = 1.0
+    ) -> None:
         self.retrievers.append(retriever)
         self.weights.append(weight)
         
-        # 重新归一化权重
         total_weight = sum(self.weights)
         if total_weight > 0:
             self.weights = [w / total_weight for w in self.weights]
     
-    def retrieve(self, query: str, top_k: int = 5, **kwargs) -> List[Dict[str, Any]]:
-        """
-        使用融合方法检索文档
-        
-        Args:
-            query: 查询文本
-            top_k: 返回的文档数量
-            
-        Returns:
-            检索结果列表
-        """
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = 5,
+        **kwargs: Any
+    ) -> List[Dict[str, Any]]:
         start_time = time.time()
         
         if not self.retrievers:
             return []
         
-        # 从所有检索器获取结果
-        all_results = []
+        all_results: List[List[Dict[str, Any]]] = []
         for retriever in self.retrievers:
             results = retriever.retrieve(query, top_k * 2, **kwargs)
             all_results.append(results)
         
-        # 融合结果
         if self.fusion_method == 'rrf':
             fused_results = self._reciprocal_rank_fusion(all_results)
         elif self.fusion_method == 'weighted':
@@ -84,18 +61,12 @@ class FusionRetriever(BaseRetriever):
         
         return fused_results[:top_k]
     
-    def _reciprocal_rank_fusion(self, all_results: List[List[Dict[str, Any]]], k: int = 60) -> List[Dict[str, Any]]:
-        """
-        Reciprocal Rank Fusion (RRF)算法
-        
-        Args:
-            all_results: 所有检索器的结果
-            k: RRF常数
-            
-        Returns:
-            融合后的结果
-        """
-        doc_scores = {}
+    def _reciprocal_rank_fusion(
+        self,
+        all_results: List[List[Dict[str, Any]]],
+        k: int = 60
+    ) -> List[Dict[str, Any]]:
+        doc_scores: Dict[str, Dict[str, Any]] = {}
         
         for i, results in enumerate(all_results):
             weight = self.weights[i]
@@ -107,11 +78,9 @@ class FusionRetriever(BaseRetriever):
                         'text': doc['text'],
                         'metadata': doc['metadata']
                     }
-                # RRF公式: 1 / (k + rank)
                 doc_scores[doc_id]['score'] += weight * (1.0 / (k + rank + 1))
         
-        # 排序
-        fused_results = []
+        fused_results: List[Dict[str, Any]] = []
         for doc_id, data in doc_scores.items():
             fused_results.append({
                 'id': doc_id,
@@ -122,17 +91,11 @@ class FusionRetriever(BaseRetriever):
         
         return sorted(fused_results, key=lambda x: x['score'], reverse=True)
     
-    def _weighted_fusion(self, all_results: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-        """
-        加权融合
-        
-        Args:
-            all_results: 所有检索器的结果
-            
-        Returns:
-            融合后的结果
-        """
-        doc_scores = {}
+    def _weighted_fusion(
+        self,
+        all_results: List[List[Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        doc_scores: Dict[str, Dict[str, Any]] = {}
         
         for i, results in enumerate(all_results):
             weight = self.weights[i]
@@ -146,8 +109,7 @@ class FusionRetriever(BaseRetriever):
                     }
                 doc_scores[doc_id]['score'] += weight * doc['score']
         
-        # 排序
-        fused_results = []
+        fused_results: List[Dict[str, Any]] = []
         for doc_id, data in doc_scores.items():
             fused_results.append({
                 'id': doc_id,
@@ -158,17 +120,11 @@ class FusionRetriever(BaseRetriever):
         
         return sorted(fused_results, key=lambda x: x['score'], reverse=True)
     
-    def _simple_fusion(self, all_results: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-        """
-        简单融合（投票）
-        
-        Args:
-            all_results: 所有检索器的结果
-            
-        Returns:
-            融合后的结果
-        """
-        doc_votes = {}
+    def _simple_fusion(
+        self,
+        all_results: List[List[Dict[str, Any]]]
+    ) -> List[Dict[str, Any]]:
+        doc_votes: Dict[str, Dict[str, Any]] = {}
         
         for results in all_results:
             for doc in results:
@@ -181,8 +137,7 @@ class FusionRetriever(BaseRetriever):
                     }
                 doc_votes[doc_id]['votes'] += 1
         
-        # 排序
-        fused_results = []
+        fused_results: List[Dict[str, Any]] = []
         for doc_id, data in doc_votes.items():
             fused_results.append({
                 'id': doc_id,

@@ -1,25 +1,29 @@
-from typing import List, Dict, Any
-from .base import BaseLLM
+from typing import List, Dict, Any, Optional, Union, AsyncGenerator, Generator
+from .base import BaseLLM, ChatMessage
+import asyncio
+import threading
+
 
 class HuggingFaceLLM(BaseLLM):
     """
     HuggingFace大语言模型
     
     支持从HuggingFace加载各种开源模型，如Mistral、Llama、Qwen等。
+    支持同步和异步调用。
     """
     
-    def __init__(self, model_name: str = 'mistralai/Mistral-7B-Instruct-v0.1', 
-                 device: str = None, quantization: str = None, **kwargs):
-        """
-        初始化HuggingFace LLM
-        
-        Args:
-            model_name: HuggingFace模型名称
-            device: 运行设备，如'cuda'、'cpu'等
-            quantization: 量化方式，如'4bit'、'8bit'等
-            **kwargs: 其他参数
-        """
-        super().__init__(model_name, None, **kwargs)
+    def __init__(
+        self,
+        model_name: str = 'mistralai/Mistral-7B-Instruct-v0.1',
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        timeout: float = 60.0,
+        max_retries: int = 3,
+        device: Optional[str] = None,
+        quantization: Optional[str] = None,
+        **kwargs: Any
+    ) -> None:
+        super().__init__(model_name, api_key, base_url, timeout, max_retries, **kwargs)
         self.device = device
         self.quantization = quantization
         
@@ -27,9 +31,9 @@ class HuggingFaceLLM(BaseLLM):
             from transformers import AutoTokenizer, AutoModelForCausalLM
             import torch
             
+            self._torch = torch
             self.tokenizer = AutoTokenizer.from_pretrained(model_name)
             
-            # 根据量化方式加载模型
             if quantization == '4bit':
                 from transformers import BitsAndBytesConfig
                 bnb_config = BitsAndBytesConfig(
@@ -38,149 +42,31 @@ class HuggingFaceLLM(BaseLLM):
                     bnb_4bit_use_double_quant=True,
                 )
                 self.model = AutoModelForCausalLM.from_pretrained(
-                    model_name, 
+                    model_name,
                     quantization_config=bnb_config,
                     device_map="auto"
                 )
             elif quantization == '8bit':
                 from transformers import BitsAndBytesConfig
-                bnb_config = BitsAndBytesConfig(
-                    load_in_8bit=True,
-                )
+                bnb_config = BitsAndBytesConfig(load_in_8bit=True)
                 self.model = AutoModelForCausalLM.from_pretrained(
-                    model_name, 
+                    model_name,
                     quantization_config=bnb_config,
                     device_map="auto"
                 )
             else:
                 self.model = AutoModelForCausalLM.from_pretrained(
-                    model_name, 
-                    torch_dtype=torch.float16, 
+                    model_name,
+                    torch_dtype=torch.float16,
                     device_map="auto"
                 )
             
             self.model.eval()
-            self.torch = torch
         except ImportError:
             raise ImportError("Please install transformers and torch: pip install transformers torch")
     
-    def chat(self, messages: List[Dict[str, str]], **kwargs) -> str:
-        """
-        聊天模式
-        
-        Args:
-            messages: 消息列表
-            **kwargs: 其他参数，如max_new_tokens, temperature等
-            
-        Returns:
-            模型响应文本
-        """
-        # 构建对话历史
-        prompt = self._build_prompt(messages)
-        
-        # 生成响应
-        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
-        
-        # 设置默认参数
-        if 'max_new_tokens' not in kwargs:
-            kwargs['max_new_tokens'] = 1024
-        if 'do_sample' not in kwargs:
-            kwargs['do_sample'] = True
-        if 'temperature' not in kwargs:
-            kwargs['temperature'] = 0.7
-        
-        with self.torch.no_grad():
-            outputs = self.model.generate(**inputs, **kwargs)
-        
-        response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
-        
-        # 提取助手的响应
-        return response[len(prompt):].strip()
-    
-    def generate(self, prompt: str, **kwargs) -> str:
-        """
-        生成模式
-        
-        Args:
-            prompt: 提示文本
-            **kwargs: 其他参数
-            
-        Returns:
-            模型响应文本
-        """
-        messages = [{'role': 'user', 'content': prompt}]
-        return self.chat(messages, **kwargs)
-    
-    def stream_chat(self, messages: List[Dict[str, str]], **kwargs):
-        """
-        流式聊天模式
-        
-        Args:
-            messages: 消息列表
-            **kwargs: 其他参数
-            
-        Returns:
-            生成器，产生响应片段
-        """
-        from transformers import TextIteratorStreamer
-        
-        # 构建对话历史
-        prompt = self._build_prompt(messages)
-        
-        # 设置默认参数
-        if 'max_new_tokens' not in kwargs:
-            kwargs['max_new_tokens'] = 1024
-        if 'do_sample' not in kwargs:
-            kwargs['do_sample'] = True
-        if 'temperature' not in kwargs:
-            kwargs['temperature'] = 0.7
-        
-        # 创建流式生成器
-        streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True)
-        
-        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
-        
-        generation_kwargs = {
-            **inputs,
-            **kwargs,
-            'streamer': streamer
-        }
-        
-        # 生成
-        thread = self.torch.Thread(target=self.model.generate, kwargs=generation_kwargs)
-        thread.start()
-        
-        for text in streamer:
-            yield text
-        
-        thread.join()
-    
-    def stream_generate(self, prompt: str, **kwargs):
-        """
-        流式生成模式
-        
-        Args:
-            prompt: 提示文本
-            **kwargs: 其他参数
-            
-        Returns:
-            生成器，产生响应片段
-        """
-        messages = [{'role': 'user', 'content': prompt}]
-        return self.stream_chat(messages, **kwargs)
-    
     def _build_prompt(self, messages: List[Dict[str, str]]) -> str:
-        """
-        构建提示词
-        
-        Args:
-            messages: 消息列表
-            
-        Returns:
-            构建好的提示词
-        """
         prompt = ""
-        
         for msg in messages:
             if msg['role'] == 'system':
                 prompt += f"<|system|>\n{msg['content']}\n<|end|>\n"
@@ -188,19 +74,174 @@ class HuggingFaceLLM(BaseLLM):
                 prompt += f"<|user|>\n{msg['content']}\n<|end|>\n"
             elif msg['role'] == 'assistant':
                 prompt += f"<|assistant|>\n{msg['content']}\n<|end|>\n"
-        
         prompt += "<|assistant|>\n"
         return prompt
     
-    def count_tokens(self, text: str) -> int:
-        """
-        计算文本的token数量
+    def chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
         
-        Args:
-            text: 输入文本
-            
-        Returns:
-            token数量
-        """
+        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
+        
+        generation_kwargs: Dict[str, Any] = {
+            'max_new_tokens': max_tokens or 1024,
+            'do_sample': True,
+            'temperature': temperature,
+        }
+        
+        if stop:
+            generation_kwargs['stop_strings'] = [stop] if isinstance(stop, str) else stop
+        
+        generation_kwargs.update(kwargs)
+        
+        with self._torch.no_grad():
+            outputs = self.model.generate(**inputs, **generation_kwargs)
+        
+        response = self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+        return response[len(prompt):].strip()
+    
+    def generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        messages = [{'role': 'user', 'content': prompt}]
+        return self.chat(messages, temperature=temperature, max_tokens=max_tokens, top_p=top_p, stop=stop, **kwargs)
+    
+    async def achat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        return await asyncio.to_thread(
+            self.chat,
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            stop=stop,
+            **kwargs
+        )
+    
+    async def agenerate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> str:
+        return await asyncio.to_thread(
+            self.generate,
+            prompt,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            stop=stop,
+            **kwargs
+        )
+    
+    def stream_chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> Generator[str, None, None]:
+        from transformers import TextIteratorStreamer
+        
+        normalized_messages = self._normalize_messages(messages)
+        prompt = self._build_prompt(normalized_messages)
+        
+        generation_kwargs: Dict[str, Any] = {
+            'max_new_tokens': max_tokens or 1024,
+            'do_sample': True,
+            'temperature': temperature,
+        }
+        
+        if stop:
+            generation_kwargs['stop_strings'] = [stop] if isinstance(stop, str) else stop
+        
+        generation_kwargs.update(kwargs)
+        
+        streamer = TextIteratorStreamer(self.tokenizer, skip_prompt=True)
+        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
+        
+        generation_kwargs = {**inputs, **generation_kwargs, 'streamer': streamer}
+        
+        thread = threading.Thread(target=self.model.generate, kwargs=generation_kwargs)
+        thread.start()
+        
+        for text in streamer:
+            yield text
+        
+        thread.join()
+    
+    def stream_generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> Generator[str, None, None]:
+        messages = [{'role': 'user', 'content': prompt}]
+        return self.stream_chat(messages, temperature=temperature, max_tokens=max_tokens, top_p=top_p, stop=stop, **kwargs)
+    
+    async def astream_chat(
+        self,
+        messages: Union[List[Dict[str, str]], List[ChatMessage]],
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> AsyncGenerator[str, None]:
+        for chunk in self.stream_chat(messages, temperature=temperature, max_tokens=max_tokens, top_p=top_p, stop=stop, **kwargs):
+            yield chunk
+    
+    async def astream_generate(
+        self,
+        prompt: str,
+        temperature: float = 0.7,
+        max_tokens: Optional[int] = None,
+        top_p: float = 1.0,
+        stop: Optional[Union[str, List[str]]] = None,
+        **kwargs: Any
+    ) -> AsyncGenerator[str, None]:
+        for chunk in self.stream_generate(prompt, temperature=temperature, max_tokens=max_tokens, top_p=top_p, stop=stop, **kwargs):
+            yield chunk
+    
+    def count_tokens(self, text: str) -> int:
         tokens = self.tokenizer.encode(text)
         return len(tokens)
+    
+    def get_model_info(self) -> Dict[str, Any]:
+        info = super().get_model_info()
+        info.update({
+            'provider': 'HuggingFace',
+            'model_name': self.model,
+            'device': self.device,
+            'quantization': self.quantization
+        })
+        return info

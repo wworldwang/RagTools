@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # 测试PDF加载器优化
 
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 from loader.pdf_loaders import get_pdf_loader, load_pdf
 import time
 
